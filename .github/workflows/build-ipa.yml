@@ -1,0 +1,56 @@
+name: Build Reloc 1.0.7 IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-ipa.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Check out Reloc v1.0.7
+        uses: actions/checkout@v4
+        with:
+          repository: Reukix/Reloc
+          ref: 31d43fbf108f0202c2188f699c5fa0e3b0a8bd67
+          persist-credentials: false
+
+      - name: Build for iPhone and iPad
+        run: |
+          set -euo pipefail
+          mkdir -p Reloc/Resources/MFi
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -scheme Reloc \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Verify version and package IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Reloc.app"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          test "$version" = "1.0.7"
+          test -x "$app/Reloc"
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          ditto "$app" "$RUNNER_TEMP/package/Payload/Reloc.app"
+          cd "$RUNNER_TEMP/package"
+          zip -qry "$GITHUB_WORKSPACE/Reloc-1.0.7-unsigned.ipa" Payload
+          unzip -tq "$GITHUB_WORKSPACE/Reloc-1.0.7-unsigned.ipa"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-1.0.7-unsigned
+          path: Reloc-1.0.7-unsigned.ipa
+          if-no-files-found: error
